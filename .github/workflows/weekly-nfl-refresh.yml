@@ -2,9 +2,8 @@ name: Weekly NFL data refresh
 
 on:
   schedule:
-    # Tuesdays at 15:00 UTC (10 AM Eastern in winter, 11 AM in early season).
-    - cron: "0 15 * * 2"
-  workflow_dispatch: {}   # adds a "Run workflow" button so you can refresh by hand
+    - cron: "0 15 * * 2"   # Tuesdays 15:00 UTC (10 AM Eastern)
+  workflow_dispatch: {}     # adds a "Run workflow" button
 
 permissions:
   contents: write
@@ -12,44 +11,76 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - name: Download NFL data
         run: |
-          set -e
           mkdir -p data
-          # The NFL season runs into January and February, so those months belong to last year's season
-          YEAR=$(date -u +%Y)
           MONTH=$(date -u +%m)
-          if [ "$MONTH" -le 2 ]; then YEAR=$((YEAR-1)); fi
+          if [ "$((10#$MONTH))" -le 2 ]; then YEAR=$(( $(date -u +%Y) - 1 )); else YEAR=$(date -u +%Y); fi
+          echo "Season: $YEAR"
 
-          fetch () {
-            # $1 = web address, $2 = file name to save as
-            # Saves to a temp file first, so a failed download never overwrites good data
-            if curl -fsSL --retry 3 -o "data/$2.tmp" "$1" && [ -s "data/$2.tmp" ]; then
-              mv "data/$2.tmp" "data/$2"
-              echo "updated $2"
+          NV="https://github.com/nflverse/nflverse-data/releases/download"
+
+          # fetch URL FILENAME : one bad link or a huge file is skipped, never fails the run
+          fetch() {
+            url="$1"; name="$2"
+            if curl -fsSL --retry 3 --retry-delay 5 -o "data/$name.tmp" "$url"; then
+              size=$(stat -c%s "data/$name.tmp")
+              if [ "$size" -gt 94371840 ]; then
+                echo "SKIP $name: too big for GitHub ($size bytes)"; rm -f "data/$name.tmp"
+              elif [ "$size" -lt 200 ]; then
+                echo "SKIP $name: file is empty or an error page"; rm -f "data/$name.tmp"
+              else
+                mv "data/$name.tmp" "data/$name"; echo "OK   $name ($size bytes)"
+              fi
             else
-              rm -f "data/$2.tmp"
-              echo "SKIPPED $2 (download failed, kept the old copy)"
+              echo "SKIP $name: download failed ($url)"; rm -f "data/$name.tmp"
             fi
           }
 
-          fetch "https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_${YEAR}.csv" "stats_player_week_${YEAR}.csv"
+          # Core
+          fetch "$NV/stats_player/stats_player_week_${YEAR}.csv" "stats_player_week_${YEAR}.csv"
+          fetch "https://github.com/ffverse/ffopportunity/releases/download/latest-data/ep_weekly_${YEAR}.csv" "ep_weekly_${YEAR}.csv"
           fetch "https://github.com/nflverse/nfldata/raw/master/data/games.csv" "games.csv"
+          fetch "https://github.com/nflverse/nfldata/raw/master/data/predictions.csv" "predictions.csv"
 
-          # Add more here later, one line each, for example:
-          # fetch "https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_${YEAR}.csv" "injuries_${YEAR}.csv"
-          # fetch "https://github.com/nflverse/nflverse-data/releases/download/snap_counts/snap_counts_${YEAR}.csv" "snap_counts_${YEAR}.csv"
+          # Add later
+          fetch "$NV/depth_charts/depth_charts_${YEAR}.csv" "depth_charts_${YEAR}.csv"
+          fetch "$NV/nextgen_stats/ngs_receiving.csv" "ngs_receiving.csv"
+          fetch "$NV/nextgen_stats/ngs_rushing.csv" "ngs_rushing.csv"
+          fetch "$NV/nextgen_stats/ngs_passing.csv" "ngs_passing.csv"
 
-          date -u +"%Y-%m-%dT%H:%M:%SZ" > data/last_updated.txt
+          # Used by Lockd
+          fetch "$NV/snap_counts/snap_counts_${YEAR}.csv" "snap_counts_${YEAR}.csv"
+
+          # Optional
+          fetch "$NV/stats_team/stats_team_week_${YEAR}.csv" "stats_team_week_${YEAR}.csv"
+          fetch "$NV/pfr_advstats/advstats_week_pass_${YEAR}.csv" "advstats_week_pass_${YEAR}.csv"
+          fetch "$NV/pfr_advstats/advstats_week_rec_${YEAR}.csv" "advstats_week_rec_${YEAR}.csv"
+          fetch "$NV/pfr_advstats/advstats_week_rush_${YEAR}.csv" "advstats_week_rush_${YEAR}.csv"
+          fetch "$NV/pfr_advstats/advstats_week_def_${YEAR}.csv" "advstats_week_def_${YEAR}.csv"
+          fetch "$NV/injuries/injuries_${YEAR}.csv" "injuries_${YEAR}.csv"
+          fetch "$NV/players/players.csv" "players.csv"
+          fetch "$NV/espn_data/qbr_week_level.csv" "qbr_week_level.csv"
+          fetch "$NV/rosters/roster_${YEAR}.csv" "roster_${YEAR}.csv"
+          fetch "$NV/weekly_rosters/roster_weekly_${YEAR}.csv" "roster_weekly_${YEAR}.csv"
+          fetch "$NV/officials/officials.csv" "officials.csv"
+          fetch "https://github.com/dynastyprocess/data/raw/master/files/fp_latest_weekly.csv" "fp_latest_weekly.csv"
+
+          date -u +"%Y-%m-%d %H:%M UTC" > data/last_updated.txt
+          ls -la data
 
       - name: Save changes
         run: |
           git config user.name "lockd-data bot"
           git config user.email "actions@users.noreply.github.com"
           git add data
-          git diff --cached --quiet && echo "Nothing changed" && exit 0
-          git commit -m "Weekly NFL data refresh"
-          git push
+          if git diff --cached --quiet; then
+            echo "No changes this week."
+          else
+            git commit -m "Weekly NFL data refresh"
+            git push
+          fi
