@@ -49,9 +49,9 @@ jobs:
 
           # Add later
           fetch "$NV/depth_charts/depth_charts_${YEAR}.csv" "depth_charts_${YEAR}.csv"
-          fetch "$NV/nextgen_stats/ngs_receiving.csv" "ngs_receiving.csv"
-          fetch "$NV/nextgen_stats/ngs_rushing.csv" "ngs_rushing.csv"
-          fetch "$NV/nextgen_stats/ngs_passing.csv" "ngs_passing.csv"
+          fetch "$NV/nextgen_stats/ngs_receiving.csv.gz" "ngs_receiving.csv.gz"
+          fetch "$NV/nextgen_stats/ngs_rushing.csv.gz" "ngs_rushing.csv.gz"
+          fetch "$NV/nextgen_stats/ngs_passing.csv.gz" "ngs_passing.csv.gz"
 
           # Used by Lockd
           fetch "$NV/snap_counts/snap_counts_${YEAR}.csv" "snap_counts_${YEAR}.csv"
