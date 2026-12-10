@@ -1,0 +1,91 @@
+name: Full history download (all years)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write helper
+        run: |
+          cat > "$RUNNER_TEMP/h.sh" <<'EOF'
+          set +e
+          mkdir -p data/history
+          NV="https://github.com/nflverse/nflverse-data/releases/download"
+          D="data/history"
+          get() {
+            base="$1"; out="$2"; mode="$3"
+            if [ -e "$D/$out.csv" ] || [ -e "$D/$out.csv.gz" ]; then echo "HAVE $out"; return; fi
+            if [ "$mode" = "gz" ]; then
+              if curl -fsSL --retry 3 --retry-delay 5 -o "$D/$out.tmp" "$base.csv.gz"; then
+                mv "$D/$out.tmp" "$D/$out.csv.gz"
+              elif curl -fsSL --retry 3 --retry-delay 5 -o "$D/$out.tmp" "$base.csv"; then
+                gzip -c "$D/$out.tmp" > "$D/$out.csv.gz"; rm -f "$D/$out.tmp"
+              else
+                echo "SKIP $out (not found)"; rm -f "$D/$out.tmp"; return
+              fi
+              f="$D/$out.csv.gz"
+            else
+              if curl -fsSL --retry 3 --retry-delay 5 -o "$D/$out.tmp" "$base.csv"; then
+                s=$(stat -c%s "$D/$out.tmp")
+                if [ "$s" -gt 94371840 ]; then gzip -c "$D/$out.tmp" > "$D/$out.csv.gz"; rm -f "$D/$out.tmp"; f="$D/$out.csv.gz"
+                else mv "$D/$out.tmp" "$D/$out.csv"; f="$D/$out.csv"; fi
+              else
+                echo "SKIP $out (not found)"; rm -f "$D/$out.tmp"; return
+              fi
+            fi
+            s=$(stat -c%s "$f")
+            if [ "$s" -gt 94371840 ]; then echo "SKIP $out (too big: $s)"; rm -f "$f"
+            elif [ "$s" -lt 200 ]; then echo "SKIP $out (empty)"; rm -f "$f"
+            else echo "OK   $out ($s bytes)"; fi
+          }
+          save() {
+            git config user.name "lockd-data bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add data/history
+            if git diff --cached --quiet; then echo "Nothing new to save"; else
+              git commit -m "$1"
+              git pull --rebase -q
+              git push || echo "PUSH FAILED for $1"
+            fi
+          }
+          EOF
+
+      - name: Core stats 1999-2025
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          for y in $(seq 1999 2025); do get "$NV/stats_player/stats_player_week_$y" "stats_player_week_$y" csv; done
+          for y in $(seq 1999 2025); do get "$NV/stats_team/stats_team_week_$y" "stats_team_week_$y" csv; done
+          for y in $(seq 2006 2025); do get "https://github.com/ffverse/ffopportunity/releases/download/latest-data/ep_weekly_$y" "ep_weekly_$y" csv; done
+          for y in $(seq 2009 2025); do get "$NV/injuries/injuries_$y" "injuries_$y" csv; done
+          for y in $(seq 2012 2025); do get "$NV/snap_counts/snap_counts_$y" "snap_counts_$y" csv; done
+          for t in pass rec rush def; do for y in $(seq 2018 2025); do get "$NV/pfr_advstats/advstats_week_"$t"_$y" "advstats_week_"$t"_$y" csv; done; done
+          save "Add core stats history 1999-2025"
+
+      - name: Rosters, depth charts, participation
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          for y in $(seq 1999 2025); do get "$NV/rosters/roster_$y" "roster_$y" csv; done
+          for y in $(seq 2002 2025); do get "$NV/weekly_rosters/roster_weekly_$y" "roster_weekly_$y" gz; done
+          for y in $(seq 2001 2025); do get "$NV/depth_charts/depth_charts_$y" "depth_charts_$y" gz; done
+          for y in $(seq 2016 2025); do get "$NV/pbp_participation/pbp_participation_$y" "pbp_participation_$y" gz; done
+          save "Add rosters, depth charts, participation history"
+
+      - name: Play-by-play 1999-2012
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          for y in $(seq 1999 2012); do get "$NV/pbp/play_by_play_$y" "play_by_play_$y" gz; done
+          save "Add play-by-play 1999-2012"
+
+      - name: Play-by-play 2013-2025
+        run: |
+          source "$RUNNER_TEMP/h.sh"
+          for y in $(seq 2013 2025); do get "$NV/pbp/play_by_play_$y" "play_by_play_$y" gz; done
+          save "Add play-by-play 2013-2025"
