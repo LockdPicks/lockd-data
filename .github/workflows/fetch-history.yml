@@ -1,0 +1,45 @@
+name: One-time history download (2021-2025)
+
+on:
+  workflow_dispatch: {}     # run once by hand from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download past seasons
+        run: |
+          mkdir -p data/history
+          NV="https://github.com/nflverse/nflverse-data/releases/download"
+          # a bad link or a file over 90 MB is skipped, never fails the run
+          fetch() {
+            url="$1"; name="$2"
+            if curl -fsSL --retry 3 --retry-delay 5 -o "data/history/$name.tmp" "$url"; then
+              size=$(stat -c%s "data/history/$name.tmp")
+              if [ "$size" -gt 94371840 ]; then echo "SKIP $name: too big ($size bytes)"; rm -f "data/history/$name.tmp"
+              elif [ "$size" -lt 200 ]; then echo "SKIP $name: empty or error page"; rm -f "data/history/$name.tmp"
+              else mv "data/history/$name.tmp" "data/history/$name"; echo "OK   $name ($size bytes)"; fi
+            else echo "SKIP $name: download failed ($url)"; rm -f "data/history/$name.tmp"; fi
+          }
+          for Y in 2021 2022 2023 2024 2025; do
+            fetch "$NV/stats_player/stats_player_week_${Y}.csv" "stats_player_week_${Y}.csv"
+            fetch "$NV/snap_counts/snap_counts_${Y}.csv" "snap_counts_${Y}.csv"
+            fetch "$NV/injuries/injuries_${Y}.csv" "injuries_${Y}.csv"
+            fetch "$NV/stats_team/stats_team_week_${Y}.csv" "stats_team_week_${Y}.csv"
+            fetch "https://github.com/ffverse/ffopportunity/releases/download/latest-data/ep_weekly_${Y}.csv" "ep_weekly_${Y}.csv"
+            fetch "$NV/pbp_participation/pbp_participation_${Y}.csv" "pbp_participation_${Y}.csv"   # routes and man/zone; skipped if over 90 MB
+          done
+          ls -la data/history
+
+      - name: Save changes
+        run: |
+          git config user.name "lockd-data bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/history
+          if git diff --cached --quiet; then echo "Nothing new."; else git commit -m "Add 2021-2025 history"; git push; fi
