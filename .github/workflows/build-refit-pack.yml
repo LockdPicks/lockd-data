@@ -1,0 +1,41 @@
+name: Build refit pack
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect files
+        run: |
+          mkdir -p pack
+          H=data/history
+          for y in 2021 2022 2023 2024 2025; do
+            for n in stats_player_week snap_counts ep_weekly injuries stats_team_week roster; do
+              [ -e "$H/"$n"_$y.csv" ] && cp "$H/"$n"_$y.csv" pack/
+            done
+            for n in pass rec rush def; do
+              [ -e "$H/advstats_week_"$n"_$y.csv" ] && cp "$H/advstats_week_"$n"_$y.csv" pack/
+            done
+            [ -e "$H/depth_charts_$y.csv.gz" ] && cp "$H/depth_charts_$y.csv.gz" pack/
+            [ -e "$H/roster_weekly_$y.csv.gz" ] && cp "$H/roster_weekly_$y.csv.gz" pack/
+          done
+          for f in data/*; do
+            case "$f" in
+              data/depth_charts_2026.csv) gzip -c "$f" > pack/depth_charts_2026.csv.gz ;;
+              data/roster_weekly_2026.csv) gzip -c "$f" > pack/roster_weekly_2026.csv.gz ;;
+              *) [ -f "$f" ] && cp "$f" pack/ ;;
+            esac
+          done
+          ls -la pack
+          du -sh pack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refit-pack
+          path: pack
+          retention-days: 14
