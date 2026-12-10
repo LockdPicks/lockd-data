@@ -1,0 +1,55 @@
+name: Weekly NFL data refresh
+
+on:
+  schedule:
+    # Tuesdays at 15:00 UTC (10 AM Eastern in winter, 11 AM in early season).
+    - cron: "0 15 * * 2"
+  workflow_dispatch: {}   # adds a "Run workflow" button so you can refresh by hand
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download NFL data
+        run: |
+          set -e
+          mkdir -p data
+          # The NFL season runs into January and February, so those months belong to last year's season
+          YEAR=$(date -u +%Y)
+          MONTH=$(date -u +%m)
+          if [ "$MONTH" -le 2 ]; then YEAR=$((YEAR-1)); fi
+
+          fetch () {
+            # $1 = web address, $2 = file name to save as
+            # Saves to a temp file first, so a failed download never overwrites good data
+            if curl -fsSL --retry 3 -o "data/$2.tmp" "$1" && [ -s "data/$2.tmp" ]; then
+              mv "data/$2.tmp" "data/$2"
+              echo "updated $2"
+            else
+              rm -f "data/$2.tmp"
+              echo "SKIPPED $2 (download failed, kept the old copy)"
+            fi
+          }
+
+          fetch "https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_${YEAR}.csv" "stats_player_week_${YEAR}.csv"
+          fetch "https://github.com/nflverse/nfldata/raw/master/data/games.csv" "games.csv"
+
+          # Add more here later, one line each, for example:
+          # fetch "https://github.com/nflverse/nflverse-data/releases/download/injuries/injuries_${YEAR}.csv" "injuries_${YEAR}.csv"
+          # fetch "https://github.com/nflverse/nflverse-data/releases/download/snap_counts/snap_counts_${YEAR}.csv" "snap_counts_${YEAR}.csv"
+
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > data/last_updated.txt
+
+      - name: Save changes
+        run: |
+          git config user.name "lockd-data bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && echo "Nothing changed" && exit 0
+          git commit -m "Weekly NFL data refresh"
+          git push
