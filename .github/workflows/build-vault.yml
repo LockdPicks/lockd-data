@@ -1,0 +1,70 @@
+name: Build Lockd data vault
+
+# Rebuilds the Obsidian "Data Vault" notes (predictions, floor lines, trends, 3D map)
+# right after the weekly NFL data refresh, and publishes them to the "vault" branch.
+on:
+  workflow_run:
+    workflows: ["Weekly NFL data refresh"]
+    types: [completed]
+  workflow_dispatch: {}     # adds a "Run workflow" button
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-vault
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            vault_builder/
+            data/*.csv
+            data/last_updated.txt
+            data/history/stats_team_week_*
+            data/history/stats_player_week_*
+            data/history/snap_counts_*
+            data/history/injuries_*
+            data/history/roster_weekly_*
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install pandas numpy
+
+      - name: Build the vault
+        run: bash vault_builder/build.sh data vault_build
+
+      - name: Publish to the vault branch
+        if: ${{ hashFiles('vault_build/SKIP') == '' }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir pub
+          cp vault_build/data-vault.zip vault_build/version.txt pub/
+          cp -r "vault_build/Data Vault" pub/
+          cat > pub/README.md <<'EOF'
+          # Lockd Data Vault (built automatically)
+
+          Rebuilt every Tuesday after the weekly NFL data refresh.
+          - `data-vault.zip`: the Obsidian "Data Vault" folder, downloaded by the Lockd PC's scheduled task
+          - `version.txt`: which week and data snapshot this build used
+          - `Data Vault/`: the same notes, readable here on GitHub
+          EOF
+          cd pub
+          git init -q -b vault
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Data vault: $(cat version.txt)"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${REPO}.git" vault

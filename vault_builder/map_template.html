@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lockd 3D Map</title>
+<meta name="claude:search" content="An interactive 3D map of NFL teams, players, week 14 games, betting trends and model ideas from the Lockd data vault, with lines showing how they connect. Drag to spin, zoom, search and click any ball to read its details and jump through its connections. Like a 3D knowledge graph or mind map for sports betting research.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Archivo+Narrow:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef2f0,#0d1716);--panel:light-dark(#ffffffee,#122220ee);--ink:light-dark(#10201e,#e9f2ef);--mute:light-dark(#4d615d,#93aaa5);--line:light-dark(#cfdad6,#24403c);--acc:light-dark(#d1355f,#ff5c8a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) 360px}
+#stage{position:relative;overflow:hidden}
+#c{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#head{position:absolute;left:20px;top:16px;right:20px;pointer-events:none}
+#head h1{margin:0;font-weight:800;font-size:clamp(26px,3.4vw,44px);line-height:1.05;letter-spacing:-.01em}
+#head p{margin:6px 0 0;color:var(--mute);max-width:60ch;font-size:15px}
+#stats{display:flex;gap:18px;margin-top:10px;flex-wrap:wrap}
+#stats b{display:block;font-size:26px;line-height:1;color:var(--acc)}
+#stats span{font-size:13px;color:var(--mute)}
+#tip{position:absolute;pointer-events:none;padding:4px 9px;border-radius:6px;background:var(--panel);border:1px solid var(--line);font-size:14px;display:none;white-space:nowrap}
+#hint{position:absolute;left:20px;bottom:14px;font-size:13px;color:var(--mute)}
+#side{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+#tools{padding:16px;border-bottom:1px solid var(--line)}
+#q{width:100%;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;font-size:16px}
+#q:focus-visible,.chip:focus-visible,.lk:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:14px}
+.chip i{width:10px;height:10px;border-radius:50%}
+.chip[aria-pressed=false]{opacity:.4}
+#info{padding:16px;overflow:auto;flex:1}
+#info h2{margin:0 0 2px;font-size:24px;line-height:1.15}
+#info .ty{font-family:"Archivo Narrow",sans-serif;color:var(--mute);font-size:14px}
+#info .sum{margin:10px 0 14px}
+#info h3{font-size:14px;margin:14px 0 6px;color:var(--mute);font-weight:700}
+.lk{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:36px;padding:4px 8px;border-radius:8px;border:0;background:transparent;cursor:pointer}
+.lk:hover{background:light-dark(#0000000d,#ffffff12)}
+.lk i{flex:none;width:9px;height:9px;border-radius:50%}
+.lk em{margin-left:auto;font-style:normal;font-size:12px;color:var(--mute)}
+.ob{font-size:13px;color:var(--mute);margin-top:12px}
+.ob a{color:var(--acc)}
+#reset{margin-top:10px;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:transparent;cursor:pointer}
+@media(max-width:820px){#app{grid-template-columns:1fr;grid-template-rows:58vh 42vh}#side{border-left:0;border-top:1px solid var(--line)}#head p,#hint{display:none}#stats b{font-size:20px}}
+</style>
+<div id="app">
+  <div id="stage">
+    <canvas id="c" aria-label="3D map of Lockd ideas and connections"></canvas>
+    <div id="head">
+      <h1>Usage drives props. The market drives sides.</h1>
+      <p>Every team, player, Week __WEEK__ game, trend and idea from the Lockd Data Vault, connected. Built from the lockd-data GitHub files (updated __UPDATED__).</p>
+      <div id="stats"></div>
+    </div>
+    <div id="tip"></div>
+    <div id="hint">Drag to spin · scroll or pinch to zoom · click a ball</div>
+  </div>
+  <aside id="side">
+    <div id="tools">
+      <input id="q" type="search" placeholder="Search a team, player or idea" aria-label="Search" list="names">
+      <datalist id="names"></datalist>
+      <div id="chips"></div>
+    </div>
+    <div id="info"></div>
+  </aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+const G = JSON.parse(document.getElementById('data').textContent);
+const TYPES = [
+  {k:'team', label:'Teams', c:'#4f9dff'},
+  {k:'player', label:'Players', c:'#38d39f'},
+  {k:'game', label:'Games', c:'#ff5c8a'},
+  {k:'trend', label:'Trends', c:'#2ec4d6'},
+  {k:'concept', label:'Ideas', c:'#b49bff'},
+  {k:'model', label:'Models', c:'#ff7a45'},
+  {k:'hub', label:'Hubs', c:'#e9f2ef'},
+  {k:'data', label:'Data', c:'#9aa8a5'}];
+const POS = {QB:'#ff9f43', RB:'#38d39f', WR:'#f6d743', TE:'#d07bff'};
+const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const colorOf = n => n.type === 'player' ? (POS[n.group] || '#8fb3aa') : (TYPES.find(t => t.k === n.type) || TYPES[7]).c;
+const N = G.nodes, L = G.links, byId = new Map(N.map((n, i) => [n.id, i]));
+const adj = N.map(() => []);
+L.forEach((e, j) => { const a = byId.get(e.source), b = byId.get(e.target); adj[a].push([b, e, 'out']); adj[b].push([a, e, 'in']); });
+document.getElementById('stats').innerHTML = [
+  [N.filter(n => n.type === 'team').length, 'teams'], [N.filter(n => n.type === 'player').length, 'players'],
+  [N.filter(n => n.type === 'game').length, 'games'], [N.filter(n => ['trend','concept','model'].includes(n.type)).length, 'trends & ideas'],
+  [L.length, 'connections']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+document.getElementById('names').innerHTML = N.map(n => `<option value="${esc(n.label)}">`).join('');
+
+const on = Object.fromEntries(TYPES.map(t => [t.k, true]));
+const chips = document.getElementById('chips');
+chips.innerHTML = TYPES.filter(t => t.k !== 'data').map(t => `<button class="chip" aria-pressed="true" data-k="${t.k}"><i style="background:${t.c}"></i>${t.label}</button>`).join('');
+
+const cv = document.getElementById('c');
+const css = getComputedStyle(document.documentElement);
+const R = new THREE.WebGLRenderer({canvas: cv, antialias: true, alpha: true});
+R.setPixelRatio(Math.min(2, devicePixelRatio));
+const S = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(50, 1, 1, 6000);
+S.add(new THREE.AmbientLight(0xffffff, 0.75));
+const dl = new THREE.DirectionalLight(0xffffff, 0.6); dl.position.set(300, 500, 400); S.add(dl);
+
+const geo = new THREE.SphereGeometry(1, 18, 14);
+const mat = new THREE.MeshLambertMaterial();
+const mesh = new THREE.InstancedMesh(geo, mat, N.length);
+const base = N.map(n => new THREE.Color(colorOf(n)));
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3();
+const rad = N.map(n => 4 + n.size * 4.2);
+function place(i, s) { M.compose(V.set(N[i].x, N[i].y, N[i].z), Q, new THREE.Vector3(s, s, s)); mesh.setMatrixAt(i, M); }
+N.forEach((n, i) => { place(i, rad[i]); mesh.setColorAt(i, base[i]); });
+mesh.frustumCulled = false;
+S.add(mesh);
+
+const lp = new Float32Array(L.length * 6), lc = new Float32Array(L.length * 6);
+L.forEach((e, j) => { const a = N[byId.get(e.source)], b = N[byId.get(e.target)]; lp.set([a.x, a.y, a.z, b.x, b.y, b.z], j * 6); });
+const lg = new THREE.BufferGeometry();
+lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+lg.setAttribute('color', new THREE.BufferAttribute(lc, 3));
+const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, opacity: .9}));
+lines.frustumCulled = false;
+S.add(lines);
+
+// text labels for big nodes
+const labels = [];
+function makeLabel(i) {
+  const n = N[i], t = n.type === 'team' ? n.id.slice(5) : n.label;
+  const fs = 44, c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = `700 ${fs}px Archivo, sans-serif`; const w = Math.ceil(x.measureText(t).width) + 24;
+  c.width = w; c.height = fs + 20; x.font = `700 ${fs}px Archivo, sans-serif`;
+  x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(0, 0, w, c.height);
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(t, 12, c.height / 2 + 2);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true}));
+  const h = n.type === 'player' ? 9 : 12; sp.scale.set(h * w / c.height, h, 1);
+  sp.position.set(n.x, n.y + rad[i] + 8, n.z); sp.userData.i = i; S.add(sp); return sp;
+}
+N.forEach((n, i) => { if (['team', 'hub', 'game', 'model'].includes(n.type) || (n.type === 'trend' && n.size >= 1.5)) labels.push(makeLabel(i)); });
+let tempLabels = [];
+
+// camera orbit
+let th = .6, ph = 1.15, dist = 1250, tgt = new THREE.Vector3(), want = null, idle = true;
+function camPos() { cam.position.set(tgt.x + dist * Math.sin(ph) * Math.sin(th), tgt.y + dist * Math.cos(ph), tgt.z + dist * Math.sin(ph) * Math.cos(th)); cam.lookAt(tgt); }
+function size() { const r = cv.parentElement.getBoundingClientRect(); R.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(size); ro.observe(cv.parentElement);
+
+const pts = new Map(); let pinch = 0, moved = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; idle = false; cv.style.cursor = 'grabbing'; });
+cv.addEventListener('pointermove', e => {
+  if (pts.has(e.pointerId)) {
+    const [px, py] = pts.get(e.pointerId); const dx = e.clientX - px, dy = e.clientY - py; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (pts.size === 1) { th -= dx * .006; ph = Math.min(3.05, Math.max(.1, ph - dy * .006)); }
+    else { const p = [...pts.values()]; const d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); if (pinch) dist = Math.min(3000, Math.max(80, dist * pinch / d)); pinch = d; }
+  } else hover(e);
+});
+const up = e => { pts.delete(e.pointerId); pinch = 0; cv.style.cursor = 'grab'; if (moved < 6 && e.type === 'pointerup') { const i = pick(e); if (i >= 0) select(i); } };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); idle = false; dist = Math.min(3000, Math.max(80, dist * Math.exp(e.deltaY * .0012))); }, {passive: false});
+
+const ray = new THREE.Raycaster(), mv = new THREE.Vector2();
+function pick(e) {
+  const r = cv.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(mv, cam); const h = ray.intersectObject(mesh);
+  for (const x of h) if (visible(x.instanceId)) return x.instanceId; return -1;
+}
+const tip = document.getElementById('tip');
+function hover(e) {
+  const i = pick(e);
+  if (i < 0) { tip.style.display = 'none'; return; }
+  const r = cv.getBoundingClientRect(); tip.textContent = N[i].label; tip.style.display = 'block';
+  tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 10) + 'px';
+}
+const visible = i => on[N[i].type] !== false;
+
+let sel = -1;
+function paint() {
+  const nb = new Set(); if (sel >= 0) { nb.add(sel); adj[sel].forEach(([j]) => nb.add(j)); }
+  const dt = document.documentElement.dataset.theme, dark = dt ? dt === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  const dim = new THREE.Color(dark ? '#24403c' : '#c3d1cd');
+  N.forEach((n, i) => {
+    const v = visible(i);
+    place(i, !v ? 0.0001 : i === sel ? rad[i] * 1.8 : rad[i]);
+    mesh.setColorAt(i, sel < 0 || nb.has(i) ? base[i] : base[i].clone().lerp(dim, .8));
+  });
+  mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
+  const lineDim = new THREE.Color(dim);
+  L.forEach((e, j) => {
+    const a = byId.get(e.source), b = byId.get(e.target);
+    const vis = visible(a) && visible(b);
+    let c;
+    if (!vis) c = new THREE.Color(0, 0, 0);
+    else if (sel >= 0 && (a === sel || b === sel)) c = base[a === sel ? b : a];
+    else c = sel >= 0 ? lineDim.clone().multiplyScalar(.6) : lineDim;
+    if (!vis) { lc.fill(0, j * 6, j * 6 + 6); lp.set([0, 0, 0, 0, 0, 0], j * 6); }
+    else { const A = N[a], B = N[b]; lp.set([A.x, A.y, A.z, B.x, B.y, B.z], j * 6); lc.set([c.r, c.g, c.b, c.r, c.g, c.b], j * 6); }
+  });
+  lg.attributes.color.needsUpdate = true; lg.attributes.position.needsUpdate = true;
+  labels.forEach(s => s.visible = visible(s.userData.i) && (sel < 0 || nb.has(s.userData.i)));
+  tempLabels.forEach(s => S.remove(s)); tempLabels = [];
+  if (sel >= 0) nb.forEach(i => { if (!labels.some(s => s.userData.i === i) && visible(i)) tempLabels.push(makeLabel(i)); });
+}
+
+const info = document.getElementById('info');
+const tname = k => (TYPES.find(t => t.k === k) || {label: k}).label.replace(/s$/, '');
+function overview() {
+  info.innerHTML = `<h2>Start here</h2><div class="ty">Click any ball, or pick one below</div>
+  <p class="sum">Big balls are hubs and top teams. Lines show links: players to teams, games to teams, teams to tags like "Pass funnel D", and tags to the ideas behind them. Pink games link QB–WR stacks for parlays.</p>
+  <h3>Jump to</h3>${['hub:home','hub:week','hub:floors','model:lessons','trend:corr','trend:market','trend:power','trend:dvp'].filter(id => byId.has(id)).map(id => link(byId.get(id))).join('')}`;
+}
+const link = (j, kind) => `<button class="lk" data-i="${j}"><i style="background:${colorOf(N[j])}"></i>${esc(N[j].label)}${kind ? `<em>${esc(kind)}</em>` : ''}</button>`;
+function select(i) {
+  sel = i; const n = N[i]; paint();
+  want = new THREE.Vector3(n.x, n.y, n.z); idle = false;
+  const groups = {};
+  adj[i].forEach(([j, e]) => { if (!visible(j)) return; const k = tname(N[j].type); (groups[k] = groups[k] || []).push([j, e.label || e.kind]); });
+  const order = ['Hub', 'Game', 'Team', 'Player', 'Trend', 'Idea', 'Model', 'Data'];
+  const vault = encodeURIComponent('Lockd Data Vault'), file = encodeURIComponent(n.note);
+  info.innerHTML = `<h2>${esc(n.label)}</h2><div class="ty">${esc(tname(n.type))}${n.type === 'player' ? ' · ' + esc(n.group) : ''} · ${adj[i].length} connections</div>
+    <p class="sum">${esc(n.summary)}</p>
+    ${order.filter(k => groups[k]).map(k => `<h3>${k}s (${groups[k].length})</h3>` + groups[k].sort((a, b) => N[a[0]].label.localeCompare(N[b[0]].label)).map(([j, l]) => link(j, l)).join('')).join('')}
+    <div class="ob">Obsidian note: <b>${esc(n.note)}</b> · <a href="obsidian://open?vault=${vault}&file=${file}">open in Obsidian</a></div>
+    <button id="reset">Show everything</button>`;
+}
+info.addEventListener('click', e => {
+  const b = e.target.closest('.lk'); if (b) select(+b.dataset.i);
+  if (e.target.id === 'reset') { sel = -1; want = new THREE.Vector3(); dist = 1250; paint(); overview(); }
+});
+chips.addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const k = b.dataset.k; on[k] = !on[k]; b.setAttribute('aria-pressed', on[k]); if (k === 'trend') on.data = on[k];
+  if (sel >= 0 && !visible(sel)) { sel = -1; overview(); } paint();
+});
+document.getElementById('q').addEventListener('change', e => {
+  const v = e.target.value.trim().toLowerCase(); if (!v) return;
+  let i = N.findIndex(n => n.label.toLowerCase() === v); if (i < 0) i = N.findIndex(n => n.label.toLowerCase().includes(v));
+  if (i >= 0) { on[N[i].type] = true; chips.querySelector(`[data-k="${N[i].type}"]`)?.setAttribute('aria-pressed', 'true'); select(i); if (dist > 600) dist = 520; }
+});
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame() {
+  if (want) { tgt.lerp(want, .08); if (tgt.distanceTo(want) < 1) want = null; }
+  if (idle && !still) th += .0012;
+  camPos(); R.render(S, cam); requestAnimationFrame(frame);
+}
+size(); paint(); overview(); frame();
+new MutationObserver(paint).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+window.__map = {select, N};
+}
+</script>
+</body>
+</html>
