@@ -287,7 +287,7 @@ edge("hub:home", "trend:power", "has trend"); edge("trend:power", "c:EPA per Pla
 # Betting records
 rows = "\n".join(f"| {tl(t)} | {a.ats_w}-{a.ats_l}-{a.ats_p} | {sgn(a.avg_cover)} | {a.fav_ats} | {a.dog_ats} | {a.over}-{a.under}-{a.ou_push} | {sgn(a.avg_ou)} |"
                  for t, a in ats.sort_values("avg_cover", ascending=False).iterrows())
-write("Trends/Betting Records {S}.md", fm(type="trend") + f"""# Betting Records {S}
+write(f"Trends/Betting Records {S}.md", fm(type="trend") + f"""# Betting Records {S}
 
 League-wide in {S}: home teams covered {pct(m26['home_cover']['rate'])}, favorites covered {pct(m26['fav_cover']['rate'])}, and overs hit {pct(m26['over']['rate'])}. Games averaged {m26['avg_total']:.1f} points against an average total of {m26['avg_line']:.1f}.
 
@@ -297,7 +297,7 @@ League-wide in {S}: home teams covered {pct(m26['home_cover']['rate'])}, favorit
 
 > [!warning] Records like these mostly don't carry forward. See [[Market Efficiency]] and [[Game Model Backtest]].
 """)
-node("trend:ats", "trend", "Betting Records {S}", "ATS and O/U by team.", size=1.6, note="Betting Records {S}")
+node("trend:ats", "trend", f"Betting Records {S}", "ATS and O/U by team.", size=1.6, note=f"Betting Records {S}")
 edge("hub:home", "trend:ats", "has trend"); edge("trend:ats", "c:Market Efficiency", "relates")
 
 # Market tendencies
